@@ -690,7 +690,12 @@ type Metadata struct {
 	MessageAuthenticationCode string
 	MACOnlyEncrypted          bool
 	Version                   string
-	KeyGroups                 []KeyGroup
+	// KeyVersion optionally records the key version in force when the file
+	// was last encrypted. It drives key-version routing during decryption.
+	// Empty means the file predates version routing and is handled as a
+	// legacy, unmarked file.
+	KeyVersion string
+	KeyGroups  []KeyGroup
 	// ShamirThreshold is the number of key groups required to recover the
 	// original data key
 	ShamirThreshold int

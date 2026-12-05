@@ -54,6 +54,7 @@ type metadata struct {
 	EncryptedCommentRegex     string      `mapstructure:"encrypted_comment_regex,omitempty"`
 	MACOnlyEncrypted          bool        `mapstructure:"mac_only_encrypted,omitempty"`
 	Version                   string      `mapstructure:"version"`
+	KeyVersion                string      `mapstructure:"key_version,omitempty"`
 }
 
 type keygroup struct {
@@ -128,6 +129,7 @@ func metadataFromInternal(sopsMetadata sops.Metadata) metadata {
 	m.MessageAuthenticationCode = sopsMetadata.MessageAuthenticationCode
 	m.MACOnlyEncrypted = sopsMetadata.MACOnlyEncrypted
 	m.Version = sopsMetadata.Version
+	m.KeyVersion = sopsMetadata.KeyVersion
 	m.ShamirThreshold = sopsMetadata.ShamirThreshold
 	if len(sopsMetadata.KeyGroups) == 1 {
 		group := sopsMetadata.KeyGroups[0]
@@ -301,6 +303,7 @@ func (m *metadata) ToInternal() (sops.Metadata, error) {
 		ShamirThreshold:           m.ShamirThreshold,
 		Version:                   m.Version,
 		MessageAuthenticationCode: m.MessageAuthenticationCode,
+		KeyVersion:                m.KeyVersion,
 		UnencryptedSuffix:         m.UnencryptedSuffix,
 		EncryptedSuffix:           m.EncryptedSuffix,
 		UnencryptedRegex:          m.UnencryptedRegex,

@@ -12,6 +12,7 @@ import (
 	"github.com/getsops/sops/v3/cmd/sops/codes"
 	. "github.com/getsops/sops/v3/cmd/sops/formats"
 	"github.com/getsops/sops/v3/config"
+	"github.com/getsops/sops/v3/keyrotation"
 	"github.com/getsops/sops/v3/keys"
 	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/kms"
@@ -75,6 +76,10 @@ type DecryptTreeOpts struct {
 	KeyServices []keyservice.KeyServiceClient
 	// DecryptionOrder is the order in which available decryption methods are tried
 	DecryptionOrder []string
+	// KeyRotationRunner, when set, enables key-version routing with bounded
+	// fallback for data key recovery. When nil, the classic key-group
+	// decryption order is used and behavior is unchanged.
+	KeyRotationRunner *keyrotation.Runner
 	// IgnoreMac is whether or not to ignore the Message Authentication Code included in the SOPS tree
 	IgnoreMac bool
 	// Cipher is the cryptographic cipher to use to decrypt the values inside the tree
@@ -83,7 +88,11 @@ type DecryptTreeOpts struct {
 
 // DecryptTree decrypts the tree passed in through the DecryptTreeOpts and additionally returns the decrypted data key
 func DecryptTree(opts DecryptTreeOpts) (dataKey []byte, err error) {
-	dataKey, err = opts.Tree.Metadata.GetDataKeyWithKeyServices(opts.KeyServices, opts.DecryptionOrder)
+	if opts.KeyRotationRunner != nil {
+		dataKey, err = opts.Tree.Metadata.GetDataKeyWithVersionRouting(opts.KeyRotationRunner)
+	} else {
+		dataKey, err = opts.Tree.Metadata.GetDataKeyWithKeyServices(opts.KeyServices, opts.DecryptionOrder)
+	}
 	if err != nil {
 		return nil, NewExitError(err, codes.CouldNotRetrieveKey)
 	}
