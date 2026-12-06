@@ -15,6 +15,7 @@ import (
 	"github.com/getsops/sops/v3/keys"
 	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/kms"
+	"github.com/getsops/sops/v3/metacompat"
 	"github.com/getsops/sops/v3/stores/dotenv"
 	"github.com/getsops/sops/v3/stores/ini"
 	"github.com/getsops/sops/v3/stores/json"
@@ -151,8 +152,22 @@ func LoadEncryptedFileEx(loader sops.EncryptedFileLoader, inputPath string, read
 		return nil, err
 	}
 	tree, err := loader.LoadEncryptedFile(fileBytes)
+	if err != nil {
+		tree.FilePath = path
+		return &tree, err
+	}
 	tree.FilePath = path
-	return &tree, err
+	// Optional scriptable metadata-format migration knob. When
+	// SOPS_METADATA_FORMAT_VERSION is set, the loaded tree is tagged with the
+	// requested target version so the store's write gate downgrades (v1) or
+	// upgrades (v2) metadata on the next emit. Unset leaves the file's native
+	// format untouched.
+	if target, ok, envErr := metacompat.TargetFromEnv(); envErr != nil {
+		return nil, NewExitError(envErr, codes.ErrorGeneric)
+	} else if ok {
+		tree.Metadata.MetadataVersion = int(target)
+	}
+	return &tree, nil
 }
 
 // LoadEncryptedFile loads an encrypted SOPS file, returning a SOPS tree

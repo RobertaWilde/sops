@@ -30,6 +30,7 @@ import (
 	filestatuscmd "github.com/getsops/sops/v3/cmd/sops/subcommand/filestatus"
 	"github.com/getsops/sops/v3/cmd/sops/subcommand/groups"
 	keyservicecmd "github.com/getsops/sops/v3/cmd/sops/subcommand/keyservice"
+	metacompatcmd "github.com/getsops/sops/v3/cmd/sops/subcommand/metacompat"
 	publishcmd "github.com/getsops/sops/v3/cmd/sops/subcommand/publish"
 	"github.com/getsops/sops/v3/cmd/sops/subcommand/updatekeys"
 	"github.com/getsops/sops/v3/config"
@@ -40,6 +41,7 @@ import (
 	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/kms"
 	"github.com/getsops/sops/v3/logging"
+	"github.com/getsops/sops/v3/metacompat"
 	"github.com/getsops/sops/v3/pgp"
 	"github.com/getsops/sops/v3/stores"
 	"github.com/getsops/sops/v3/stores/dotenv"
@@ -547,6 +549,60 @@ func main() {
 
 				fmt.Println(string(json))
 
+				return nil
+			},
+		},
+		{
+			Name:      "metadata-compat",
+			Aliases:   []string{"meta-compat"},
+			Usage:     "identify SOPS metadata format versions and report field mapping/compatibility for files or directories",
+			ArgsUsage: `file-or-directory [file-or-directory ...]`,
+			Flags: []cli.Flag{
+				cli.BoolFlag{
+					Name:  "json",
+					Usage: "emit the compatibility report as JSON",
+				},
+				cli.BoolFlag{
+					Name:  "recursive, r",
+					Usage: "recurse into directories",
+				},
+				cli.IntFlag{
+					Name:  "target",
+					Usage: "also compute a write plan for metadata format version 1 (downgrade to legacy) or 2 (upgrade); default is read-only assessment",
+				},
+				cli.BoolFlag{
+					Name:  "allow-lossy",
+					Usage: "allow dropping blocking v2-only fields when computing the downgrade plan",
+				},
+			},
+			Action: func(c *cli.Context) error {
+				paths := c.Args()
+				if len(paths) == 0 {
+					return common.NewExitError("Error: no file or directory specified", codes.NoFileSpecified)
+				}
+				var target metacompat.FormatVersion
+				if c.IsSet("target") {
+					target = metacompat.FormatVersion(c.Int("target"))
+					if target != metacompat.FormatV1 && target != metacompat.FormatV2 {
+						return common.NewExitError(fmt.Sprintf("Error: --target must be 1 or 2, got %d", c.Int("target")), codes.ErrorGeneric)
+					}
+				}
+				result, err := metacompatcmd.Inspect(metacompatcmd.Options{
+					Paths:      paths,
+					Recursive:  c.Bool("recursive"),
+					AsJSON:     c.Bool("json"),
+					Target:     target,
+					AllowLossy: c.Bool("allow-lossy"),
+				})
+				if err != nil {
+					return toExitError(err)
+				}
+				fmt.Print(result.Output)
+				if len(result.GateErrors) > 0 {
+					return common.NewExitError(
+						fmt.Sprintf("metadata compatibility check found %d blocking issue(s); see the report above for field-level explanations and migration guidance", len(result.GateErrors)),
+						codes.ErrorGeneric)
+				}
 				return nil
 			},
 		},

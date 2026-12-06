@@ -9,6 +9,7 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 
 	"github.com/getsops/sops/v3"
+	"github.com/getsops/sops/v3/metacompat"
 )
 
 // MetadataFlatten is an enum type
@@ -34,6 +35,14 @@ type MetadataOpts struct {
 	// is already expected to take care of them. This is mainly needed for
 	// backwards compatibility with the INI store.
 	EscapeNewlines bool
+	// TargetFormatVersion selects the metadata schema version written by
+	// SerializeMetadata. Zero means "follow the tree's Metadata.MetadataVersion,
+	// defaulting to legacy v1" so existing output stays byte-compatible.
+	// Set to 1 to force a downgrade to the legacy wire format (the
+	// metacompat mapping table renames v2 fields back and drops/defaults
+	// v2-only fields, reporting incompatibilities) or to 2 to emit the
+	// upgraded schema.
+	TargetFormatVersion int
 }
 
 // SopsPrefix is the prefix for all metadata entry keys.
@@ -89,6 +98,15 @@ func treeBranchToMetadata(meta sops.TreeBranch) (metadata, error) {
 	m, err := sopsToGoMap(meta)
 	if err != nil {
 		return md, err
+	}
+	// Read-before-use compatibility judgment: identify the metadata format
+	// version against the field-mapping table and reject versions this build
+	// does not know with an explicit migration error. Legacy (unmarked) files
+	// are classified as v1 and pass unchanged.
+	if report, assessErr := metacompat.AssessMetadataMap("", m, metacompat.AssessOptions{}); assessErr != nil {
+		return md, fmt.Errorf("metadata compatibility assessment failed: %w", assessErr)
+	} else if gateErr := report.VersionGateError(); gateErr != nil {
+		return md, fmt.Errorf("cannot read SOPS metadata: %w", gateErr)
 	}
 	config := mapstructure.DecoderConfig{
 		Result:           &md,
@@ -242,7 +260,10 @@ func goToSops(value interface{}) (interface{}, error) {
 	}
 }
 
-func metadataToTreeBranch(md metadata) (sops.TreeBranch, error) {
+// metadataToMap decodes the storage metadata struct into a generic map using
+// its mapstructure tags. omitempty fields are omitted, so the resulting map
+// contains exactly the wire fields that would be serialized.
+func metadataToMap(md metadata) (map[string]interface{}, error) {
 	var mdMap map[string]interface{}
 	config := mapstructure.DecoderConfig{
 		Result: &mdMap,
@@ -252,6 +273,14 @@ func metadataToTreeBranch(md metadata) (sops.TreeBranch, error) {
 		return nil, err
 	}
 	err = d.Decode(md)
+	if err != nil {
+		return nil, err
+	}
+	return mdMap, nil
+}
+
+func metadataToTreeBranch(md metadata) (sops.TreeBranch, error) {
+	mdMap, err := metadataToMap(md)
 	if err != nil {
 		return nil, err
 	}
@@ -267,9 +296,34 @@ func metadataToTreeBranch(md metadata) (sops.TreeBranch, error) {
 
 // SerializeMetadata embeds the metadata of `data` into its tree branches.
 func SerializeMetadata(data sops.Tree, opts MetadataOpts) (sops.TreeBranches, error) {
-	md, err := metadataToTreeBranch(metadataFromInternal(data.Metadata))
+	// Write-before-use compatibility judgment. The target format is explicit
+	// via opts.TargetFormatVersion, otherwise it follows the loaded file's
+	// metadata version, defaulting to legacy v1 so existing output is
+	// unchanged. The mapping table renames version-specific fields and the
+	// planner refuses (with explicit incompatibility explanations) when a
+	// field cannot be represented in the target version.
+	targetVersion := metacompat.FormatV1
+	switch {
+	case opts.TargetFormatVersion > 0:
+		targetVersion = metacompat.FormatVersion(opts.TargetFormatVersion)
+	case data.Metadata.MetadataVersion > 0:
+		targetVersion = metacompat.FormatVersion(data.Metadata.MetadataVersion)
+	}
+	mdMap, err := metadataToMap(metadataFromInternal(data.Metadata))
 	if err != nil {
 		return nil, fmt.Errorf("Error while serializing metadata: %w", err)
+	}
+	plan, err := metacompat.PlanWrite(mdMap, targetVersion, metacompat.WriteOptions{ApplyDefaults: true})
+	if err != nil {
+		return nil, fmt.Errorf("metadata format compatibility check failed before write: %w", err)
+	}
+	metadataTree, err := goToSops(plan.Document)
+	if err != nil {
+		return nil, fmt.Errorf("Error while serializing metadata: %w", err)
+	}
+	md, ok := metadataTree.(sops.TreeBranch)
+	if !ok {
+		return nil, fmt.Errorf("Internal error: unexpected metadata conversion result %T", metadataTree)
 	}
 	if opts.Flatten != MetadataFlattenNone {
 		var prefix string

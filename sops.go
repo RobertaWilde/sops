@@ -690,7 +690,17 @@ type Metadata struct {
 	MessageAuthenticationCode string
 	MACOnlyEncrypted          bool
 	Version                   string
-	KeyGroups                 []KeyGroup
+	// MetadataVersion is the on-disk metadata schema format version. It is
+	// independent of Version (the SOPS tool version). Zero means an unset
+	// legacy v1 document (no metadata_version marker); 2 is the upgraded
+	// schema. Setting it to 1 before serialization requests a downgrade to
+	// the legacy wire format through the metacompat mapping table.
+	MetadataVersion int
+	// MACAlgorithm records the MAC selector used by a format-v2 metadata
+	// block. Empty (or "HMAC-SHA256") is the only algorithm supported by
+	// format v1, so downgrading drops this field with a default note.
+	MACAlgorithm string
+	KeyGroups    []KeyGroup
 	// ShamirThreshold is the number of key groups required to recover the
 	// original data key
 	ShamirThreshold int

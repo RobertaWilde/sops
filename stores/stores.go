@@ -54,6 +54,18 @@ type metadata struct {
 	EncryptedCommentRegex     string      `mapstructure:"encrypted_comment_regex,omitempty"`
 	MACOnlyEncrypted          bool        `mapstructure:"mac_only_encrypted,omitempty"`
 	Version                   string      `mapstructure:"version"`
+	// MetadataVersion is the metadata schema format marker
+	// ("metadata_version"). It is omitted for legacy v1 output so the wire
+	// format stays byte-compatible with pre-upgrade SOPS builds.
+	MetadataVersion int `mapstructure:"metadata_version,omitempty"`
+	// MACAlgorithm is the format-v2 MAC algorithm selector.
+	MACAlgorithm string `mapstructure:"mac_algorithm,omitempty"`
+	// UnencryptedPathSuffix/EncryptedPathSuffix are the format-v2 wire names
+	// for the legacy unencrypted_suffix/encrypted_suffix fields. They are
+	// accepted on read and normalized into the canonical fields; the write
+	// mapping table owns renaming them back on downgrade/upgrade.
+	UnencryptedPathSuffix string `mapstructure:"unencrypted_path_suffix,omitempty"`
+	EncryptedPathSuffix   string `mapstructure:"encrypted_path_suffix,omitempty"`
 }
 
 type keygroup struct {
@@ -128,6 +140,8 @@ func metadataFromInternal(sopsMetadata sops.Metadata) metadata {
 	m.MessageAuthenticationCode = sopsMetadata.MessageAuthenticationCode
 	m.MACOnlyEncrypted = sopsMetadata.MACOnlyEncrypted
 	m.Version = sopsMetadata.Version
+	m.MetadataVersion = sopsMetadata.MetadataVersion
+	m.MACAlgorithm = sopsMetadata.MACAlgorithm
 	m.ShamirThreshold = sopsMetadata.ShamirThreshold
 	if len(sopsMetadata.KeyGroups) == 1 {
 		group := sopsMetadata.KeyGroups[0]
@@ -269,6 +283,16 @@ func (m *metadata) ToInternal() (sops.Metadata, error) {
 		return sops.Metadata{}, err
 	}
 
+	// Normalize format-v2 wire names back to the canonical suffix fields
+	// before the crypt-rule counting and validation below. The legacy names
+	// take precedence when both are present.
+	if m.UnencryptedSuffix == "" && m.UnencryptedPathSuffix != "" {
+		m.UnencryptedSuffix = m.UnencryptedPathSuffix
+	}
+	if m.EncryptedSuffix == "" && m.EncryptedPathSuffix != "" {
+		m.EncryptedSuffix = m.EncryptedPathSuffix
+	}
+
 	cryptRuleCount := 0
 	if m.UnencryptedSuffix != "" {
 		cryptRuleCount++
@@ -300,6 +324,8 @@ func (m *metadata) ToInternal() (sops.Metadata, error) {
 		KeyGroups:                 groups,
 		ShamirThreshold:           m.ShamirThreshold,
 		Version:                   m.Version,
+		MetadataVersion:           m.MetadataVersion,
+		MACAlgorithm:              m.MACAlgorithm,
 		MessageAuthenticationCode: m.MessageAuthenticationCode,
 		UnencryptedSuffix:         m.UnencryptedSuffix,
 		EncryptedSuffix:           m.EncryptedSuffix,
