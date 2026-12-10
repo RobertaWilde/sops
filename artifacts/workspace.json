@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid76704",
+  "B": "/home/dev/feedback/uid76704",
+  "sha": "08db781a0dabb1d41da34dbc73ccf6921ede7850",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "getsops",
+    "repo": "sops",
+    "sha": "08db781a0dabb1d41da34dbc73ccf6921ede7850"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "sops",
+    "cloneUrl": "https://github.com/RobertaWilde/sops.git"
+  },
+  "at": "2026-12-10T08:48:40.893Z"
+}
